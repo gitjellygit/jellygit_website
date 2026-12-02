@@ -22,7 +22,7 @@ const count=chapters.length;
 const clamp=n=>Math.max(0,Math.min(1,n));
 export default function IndexPage(){
  const section=useRef(null),canvas=useRef(null),progressBar=useRef(null);
- const [active,setActive]=useState(0),[staticMode,setStaticMode]=useState(false);
+ const [active,setActive]=useState(0),[staticMode,setStaticMode]=useState(false),[asset,setAsset]=useState('loading');
  useEffect(()=>{
   const media=window.matchMedia('(prefers-reduced-motion: reduce)');
   const sync=()=>setStaticMode(media.matches);
@@ -32,31 +32,37 @@ export default function IndexPage(){
  useEffect(()=>{
   const el=section.current, surface=canvas.current;
   if(!el||!surface)return;
-  const renderer=makeGallery(surface);
-  if(!renderer){setStaticMode(true);return;}
-  let raf=0,p=0,target=0,previous=0,last=-1,visible=true;
+  let renderer=null, cancelled=false, raf=0,p=0,target=0,previous=0,last=-1,visible=true;
+  let ro=null,observer=null;
   const measure=()=>{const r=el.getBoundingClientRect();target=clamp(-r.top/Math.max(1,r.height-surface.clientHeight));};
   const draw=()=>{
-   raf=0;
-   if(!visible)return;
-   p=staticMode?0:p+(target-p)*.16;
-   const motion=Math.min(1,Math.abs(p-previous)*350);
-   previous=p;
-   const i=Math.round(p*(count-1));
-   if(i!==last){last=i;setActive(i);}
+   raf=0;if(!visible||!renderer||cancelled)return;
+   p=staticMode?0:p+(target-p)*.18;
+   if(Math.abs(target-p)<.0001&&!staticMode)p=target;
+   const motion=Math.min(1,Math.abs(p-previous)*350);previous=p;
+   const i=Math.round(p*(count-1));if(i!==last){last=i;setActive(i);}
    if(progressBar.current)progressBar.current.style.width=(p*100)+'%';
    renderer.draw(p,count,motion);
    if(!staticMode&&Math.abs(target-p)>.00005)raf=requestAnimationFrame(draw);
   };
-  const schedule=()=>{if(!raf&&visible)raf=requestAnimationFrame(draw);};
+  const schedule=()=>{if(!raf&&visible&&!cancelled)raf=requestAnimationFrame(draw);};
   const scroll=()=>{measure();schedule();};
-  const resize=()=>{renderer.resize();scroll();};
-  const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)scroll();});
-  observer.observe(el);
-  const ro=new ResizeObserver(resize);ro.observe(surface);
-  window.addEventListener('scroll',scroll,{passive:true});
-  resize();
-  return()=>{cancelAnimationFrame(raf);observer.disconnect();ro.disconnect();window.removeEventListener('scroll',scroll);};
+  const resize=()=>{renderer?.resize();scroll();};
+  if(staticMode){setAsset('static');setActive(0);return;}
+  setAsset('loading');
+  makeGallery(surface,chapters,status=>{
+   if(cancelled)return;
+   setAsset(status);
+   if(status==='error')setStaticMode(true);
+   else schedule();
+  }).then(value=>{
+   if(cancelled){value.dispose();return;}
+   renderer=value;
+   observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)scroll();});observer.observe(el);
+   ro=new ResizeObserver(resize);ro.observe(surface);
+   window.addEventListener('scroll',scroll,{passive:true});resize();
+  }).catch(()=>{if(!cancelled){setAsset('error');setStaticMode(true);}});
+  return()=>{cancelled=true;cancelAnimationFrame(raf);observer?.disconnect();ro?.disconnect();window.removeEventListener('scroll',scroll);renderer?.dispose();};
  },[staticMode]);
  function go(i){
   const el=section.current;if(!el)return;
@@ -64,21 +70,21 @@ export default function IndexPage(){
   window.scrollTo({top:window.scrollY+r.top+(r.height-canvas.current.clientHeight)*i/(count-1),behavior:'smooth'});
  }
  const current=chapters[active];
- return <main className={'jg-home'+(staticMode?' jg-static':'')}>
+ return <main className={'jg-home'+(staticMode?' jg-static':'')+(asset==='ready'?' jg-ready':'')}>
   <section ref={section} className="jg-journey" aria-label="A journey through JellyGit">
    <div className="jg-stage">
     <canvas ref={canvas} className="jg-world" aria-hidden="true"/>
     <div className="jg-vignette" aria-hidden="true"/>
-    <span className="jg-intro">JellyGit / A journey of possibilities</span>
+    <span className="jg-intro">JellyGit <span>/</span> A journey of possibilities</span>{asset==='loading'&&!staticMode&&<div className="jg-loading" role="status">Preparing the gallery…</div>}
     <a className="jg-skip" href="#jg-directory">Skip to services ↓</a>
     {current[3]&&!staticMode&&<a key={current[3]} className={'jg-exhibit '+(active%2?'left':'right')} href={current[3]}>
      <span className="jg-kicker">Exhibition {String(active).padStart(2,'0')}</span>
-     <img src={current[4]} alt="" loading="lazy"/>
-     <strong>{current[0]}</strong><span>Explore details ↗</span>
+     
+     <strong>{current[0]}</strong><span>Explore service <b aria-hidden="true">↗</b></span>
     </a>}
     <div className="jg-copy">
      <div className="jg-kicker">{String(active+1).padStart(2,'0')} / {current[0]}</div>
-     {active===0?<h1>{current[1]}</h1>:<h2>{current[1]}</h2>}
+     {active===0?<h1>Ideas deserve<br/>to go further.</h1>:<h2>{current[1]}</h2>}
      <p>{current[2]}</p>
      {active===count-1&&<a className="jg-contact" href="/contact">Start a conversation ↗</a>}
     </div>
@@ -95,6 +101,6 @@ export default function IndexPage(){
    <h2>Software development and digital technology services</h2>
    <div className="jg-grid">{chapters.filter(c=>c[3]).map(c=><a key={c[3]} href={c[3]}><strong>{c[0]}</strong><span>{c[2]}</span><small>Explore details ↗</small></a>)}</div>
   </section>
-  <section className="jg-end"><h2>Let's build something together.</h2><a href="/contact">Start a project ↗</a></section>
+  <p className="jg-credit">Character: <a href="https://vinish.dev/free-3d-models/business-people" target="_blank" rel="noreferrer">Man in Blazer and Chinos by vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p><section className="jg-end"><h2>Let's build something together.</h2><a href="/contact">Start a project ↗</a></section>
  </main>;
 }

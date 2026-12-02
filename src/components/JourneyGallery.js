@@ -4,7 +4,9 @@ const ENGINE='https://esm.sh/three@0.180.0';
 const LOADER='https://esm.sh/three@0.180.0/examples/jsm/loaders/GLTFLoader.js';
 const HUMAN='https://vinish-models.pages.dev/business-people/man-in-blazer-and-chinos.glb';
 export async function makeGallery(canvas,chapters,onAssetStatus){
- const [T,{GLTFLoader}]=await Promise.all([import(/* @vite-ignore */ ENGINE),import(/* @vite-ignore */ LOADER)]);
+ let T,GLTFLoader;
+ try{[T,{GLTFLoader}]=await Promise.all([import(/* @vite-ignore */ ENGINE),import(/* @vite-ignore */ LOADER)]);}
+ catch{const base='https://cdn.jsdelivr.net/npm/three@0.180.0';[T,{GLTFLoader}]=await Promise.all([import(/* @vite-ignore */ (base+'/+esm')),import(/* @vite-ignore */ (base+'/examples/jsm/loaders/GLTFLoader.js/+esm'))]);}
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.75));
  renderer.outputColorSpace=T.SRGBColorSpace;
@@ -59,7 +61,7 @@ export async function makeGallery(canvas,chapters,onAssetStatus){
   exhibits.push(group);
  }
  // Open arrival and destination: generous architectural framing, rather than a tunnel.
- for(const z of [3,-length-5]){
+ for(const z of [10,-length-5]){
   cube(world,0,3.1,z,10.6,6.2,.3,limestone);
   const opening=cube(world,0,2.45,z+.19,4.5,4.9,.04,ivory);
   opening.material=new T.MeshBasicMaterial({color:'#d8c9bc'});
@@ -74,7 +76,7 @@ export async function makeGallery(canvas,chapters,onAssetStatus){
   model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}if(o.isBone&&/^(head)$/i.test(o.name))head=o;});
   actor.add(model);
   mixer=new T.AnimationMixer(model);
-  const clip=name=>gltf.animations.find(c=>c.name.toLowerCase()===name);
+  const clip=name=>gltf.animations.find(c=>c.name.toLowerCase()===name)||gltf.animations.find(c=>c.name.toLowerCase().includes(name));
   if(clip('walk')){walk=mixer.clipAction(clip('walk'));walk.play();walk.paused=true;}
   if(clip('idle')){idle=mixer.clipAction(clip('idle'));idle.play();idle.paused=true;}
   if(head)headBase=head.quaternion.clone();
@@ -92,7 +94,7 @@ export async function makeGallery(canvas,chapters,onAssetStatus){
   actor.rotation.y=Math.PI-turn*.23-Math.PI*end;
   if(mixer){
    if(head&&headBase)head.quaternion.copy(headBase);
-   const weight=Math.min(1,motion*2);
+   const weight=idle?Math.min(1,motion*2):1;
    if(walk){walk.setEffectiveWeight(weight);walk.time=(Math.abs(z)/1.35)%walk.getClip().duration;}
    if(idle){idle.setEffectiveWeight(walk?1-weight:1);idle.time=(progress*3)%idle.getClip().duration;}
    mixer.update(0);

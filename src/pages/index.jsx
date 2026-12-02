@@ -33,7 +33,7 @@ export default function IndexPage(){
   const el=section.current, surface=canvas.current;
   if(!el||!surface)return;
   let renderer=null, cancelled=false, raf=0,p=0,target=0,previous=0,last=-1,visible=true;
-  let ro=null,observer=null;
+  let ro=null,observer=null; const timeout=window.setTimeout(()=>{if(!cancelled)setStaticMode(true);},18000);
   const measure=()=>{const r=el.getBoundingClientRect();target=clamp(-r.top/Math.max(1,r.height-surface.clientHeight));};
   const draw=()=>{
    raf=0;if(!visible||!renderer||cancelled)return;
@@ -48,11 +48,12 @@ export default function IndexPage(){
   const schedule=()=>{if(!raf&&visible&&!cancelled)raf=requestAnimationFrame(draw);};
   const scroll=()=>{measure();schedule();};
   const resize=()=>{renderer?.resize();scroll();};
-  if(staticMode){setAsset('static');setActive(0);return;}
+  if(staticMode){clearTimeout(timeout);setAsset('static');setActive(0);return;}
   setAsset('loading');
   makeGallery(surface,chapters,status=>{
    if(cancelled)return;
    setAsset(status);
+   if(status!=='loading')clearTimeout(timeout);
    if(status==='error')setStaticMode(true);
    else schedule();
   }).then(value=>{
@@ -62,13 +63,23 @@ export default function IndexPage(){
    ro=new ResizeObserver(resize);ro.observe(surface);
    window.addEventListener('scroll',scroll,{passive:true});resize();
   }).catch(()=>{if(!cancelled){setAsset('error');setStaticMode(true);}});
-  return()=>{cancelled=true;cancelAnimationFrame(raf);observer?.disconnect();ro?.disconnect();window.removeEventListener('scroll',scroll);renderer?.dispose();};
+  return()=>{cancelled=true;clearTimeout(timeout);cancelAnimationFrame(raf);observer?.disconnect();ro?.disconnect();window.removeEventListener('scroll',scroll);renderer?.dispose();};
  },[staticMode]);
  function go(i){
   const el=section.current;if(!el)return;
   const r=el.getBoundingClientRect();
   window.scrollTo({top:window.scrollY+r.top+(r.height-canvas.current.clientHeight)*i/(count-1),behavior:'smooth'});
  }
+ useEffect(()=>{
+  if(staticMode||asset!=='ready')return;
+  try{
+   const saved=sessionStorage.getItem('jg-journey-return');
+   if(saved!==null&&performance.getEntriesByType('navigation')[0]?.type==='back_forward'){
+    window.scrollTo({top:Number(saved)||0,behavior:'instant'});
+   }
+   sessionStorage.removeItem('jg-journey-return');
+  }catch{}
+ },[asset,staticMode]);
  const current=chapters[active];
  return <main className={'jg-home'+(staticMode?' jg-static':'')+(asset==='ready'?' jg-ready':'')}>
   <section ref={section} className="jg-journey" aria-label="A journey through JellyGit">
@@ -77,7 +88,7 @@ export default function IndexPage(){
     <div className="jg-vignette" aria-hidden="true"/>
     <span className="jg-intro">JellyGit <span>/</span> A journey of possibilities</span>{asset==='loading'&&!staticMode&&<div className="jg-loading" role="status">Preparing the gallery…</div>}
     <a className="jg-skip" href="#jg-directory">Skip to services ↓</a>
-    {current[3]&&!staticMode&&<a key={current[3]} className={'jg-exhibit '+(active%2?'left':'right')} href={current[3]}>
+    {current[3]&&!staticMode&&<a key={current[3]} className={'jg-exhibit '+(active%2?'left':'right')} href={current[3]} onClick={()=>{try{sessionStorage.setItem('jg-journey-return',String(window.scrollY));}catch{}}}>
      <span className="jg-kicker">Exhibition {String(active).padStart(2,'0')}</span>
      
      <strong>{current[0]}</strong><span>Explore service <b aria-hidden="true">↗</b></span>
